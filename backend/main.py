@@ -1,8 +1,6 @@
 import base64
 import io
-import json
 import os
-from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -10,13 +8,6 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
-from pydantic import BaseModel
-
-STATE_FILE = (
-    Path("/tmp/last_gift.json")
-    if os.environ.get("VERCEL")
-    else Path(__file__).resolve().parent / "last_gift.json"
-)
 
 app = FastAPI(title="Garden AI Portrait Service")
 
@@ -151,46 +142,6 @@ def _process_portrait_sync(raw_bytes: bytes) -> dict:
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "garden-ai-portrait", "model": "u2net_human_seg"}
-
-
-class GiftStatePayload(BaseModel):
-    imageDataUrl: Optional[str] = None
-    name: str = ""
-    message: str = "every flower led me to you"
-    shape: str = "heart"
-    cx: float = 0.5
-    cy: float = 0.35
-    zoom: float = 1.0
-    ovalX: float = 0.5
-    ovalY: float = 0.32
-    ovalRx: float = 58.0
-    ovalRy: float = 74.0
-    isAiReady: bool = False
-    aiStatus: str = ""
-
-
-@app.get("/api/gift-state")
-def get_gift_state():
-    if not STATE_FILE.exists():
-        return {"exists": False}
-    try:
-        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        return {"exists": True, "state": data}
-    except Exception:
-        return {"exists": False}
-
-
-@app.post("/api/gift-state")
-def save_gift_state(payload: GiftStatePayload):
-    STATE_FILE.write_text(json.dumps(payload.model_dump()), encoding="utf-8")
-    return {"status": "saved"}
-
-
-@app.delete("/api/gift-state")
-def clear_gift_state():
-    if STATE_FILE.exists():
-        STATE_FILE.unlink()
-    return {"status": "cleared"}
 
 
 @app.post("/api/process-portrait")

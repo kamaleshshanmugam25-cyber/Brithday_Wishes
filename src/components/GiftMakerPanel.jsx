@@ -92,27 +92,19 @@ export function GiftMakerPanel({
   const [dragActive, setDragActive] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
 
-  // Restore last saved gift state from Python API (with localStorage fallback) on page refresh
+  // Restore state from THIS tab's sessionStorage only (keeps data on refresh,
+  // stays 100% private and empty when opened in a new tab or by another user)
   useEffect(() => {
     let cancelled = false;
     async function restore() {
       let saved = null;
       try {
-        const res = await fetch('/api/gift-state');
-        if (res.ok) {
-          const json = await res.json();
-          if (json.exists && json.state) saved = json.state;
-        }
+        // Clear any legacy shared localStorage entry for privacy
+        localStorage.removeItem('garden_gift_state');
+        const raw = sessionStorage.getItem('garden_gift_state');
+        if (raw) saved = JSON.parse(raw);
       } catch {
-        // Fallback to localStorage if API is offline
-      }
-      if (!saved) {
-        try {
-          const raw = localStorage.getItem('garden_gift_state');
-          if (raw) saved = JSON.parse(raw);
-        } catch {
-          // ignore invalid storage
-        }
+        // ignore invalid storage
       }
       if (cancelled || !saved) {
         restoredRef.current = true;
@@ -178,17 +170,10 @@ export function GiftMakerPanel({
     };
     const timer = window.setTimeout(() => {
       try {
-        localStorage.setItem('garden_gift_state', JSON.stringify(payload));
+        sessionStorage.setItem('garden_gift_state', JSON.stringify(payload));
       } catch {
         // ignore quota limits
       }
-      fetch('/api/gift-state', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => {
-        // ignore offline backend
-      });
     }, 350);
     return () => window.clearTimeout(timer);
   }, [photoDataUrl, name, message, shape, cx, cy, zoom, ovalX, ovalY, ovalRx, ovalRy, isAiReady, aiStatus]);
