@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Check,
   Circle,
-  Download,
   Heart,
   ImagePlus,
   Infinity as InfinityIcon,
+  Share2,
   Sparkles,
   Star,
 } from 'lucide-react';
 
 import { removeBackgroundInBrowser } from '../utils/browserSegmenter';
+import { buildWishShareUrl } from '../utils/shareLink';
 
 const TAU = Math.PI * 2;
 
@@ -88,6 +90,7 @@ export function GiftMakerPanel({
   const [isAiReady, setIsAiReady] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
 
   // Restore last saved gift state from Python API (with localStorage fallback) on page refresh
   useEffect(() => {
@@ -406,33 +409,44 @@ export function GiftMakerPanel({
     });
   };
 
-  const handleSaveGift = () => {
+  const handleShareLink = async () => {
     if (!photo) {
       setError('Please choose a photo first.');
       return;
     }
+    setError('');
     const crop = getCropFromPhoto(photo, cx, cy, zoom);
-    const [fx, fy] = getFacePoint(photo, crop, cx, cy);
-    const c = document.createElement('canvas');
-    c.width = 900;
-    c.height = 1125;
-    c.getContext('2d').drawImage(photo, ...crop, 0, 0, 900, 1125);
+    const url = buildWishShareUrl({
+      photo,
+      crop,
+      fx: ovalX,
+      fy: ovalY,
+      name,
+      message,
+      shape,
+    });
 
-    const payload = {
-      p: c.toDataURL('image/png'),
-      n: name.trim() || 'Friend',
-      m: message.trim(),
-      s: shape,
-      fx,
-      fy,
-    };
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      }
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 3000);
+    } catch {
+      window.prompt('Copy this wish link:', url);
+    }
 
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${(name.trim() || 'friend').toLowerCase().replace(/\s+/g, '-')}-gift.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    if (navigator.share) {
+      navigator
+        .share({
+          title: `A Garden for ${name.trim() || 'You'}`,
+          text: message.trim() || 'I made a magical flower garden for you',
+          url,
+        })
+        .catch(() => {
+          // user dismissed share sheet
+        });
+    }
   };
 
   if (!visible) return null;
@@ -625,13 +639,20 @@ export function GiftMakerPanel({
             <button
               type="button"
               className="maker-export-btn"
-              onClick={handleSaveGift}
+              onClick={handleShareLink}
               disabled={isProcessing}
-              title="Export gift JSON"
+              title={shareCopied ? 'Wish link copied!' : 'Copy shareable wish link'}
+              aria-label="Share wish link"
             >
-              <Download size={16} />
+              {shareCopied ? <Check size={16} color="#98c379" /> : <Share2 size={16} />}
             </button>
           </div>
+
+          {shareCopied && (
+            <p style={{ color: '#98c379', fontSize: '12.5px', margin: 0 }}>
+              Share link copied! Send it on WhatsApp or anywhere.
+            </p>
+          )}
 
           <p className="maker-footnote">
             Processed locally on your device. Click the canvas during playback for controls.
