@@ -9,6 +9,8 @@ import {
   Star,
 } from 'lucide-react';
 
+import { removeBackgroundInBrowser } from '../utils/browserSegmenter';
+
 const TAU = Math.PI * 2;
 
 const SHAPE_OPTIONS = [
@@ -243,8 +245,7 @@ export function GiftMakerPanel({
     setIsAiReady(false);
     setAiStatus('Removing background & framing face…');
 
-    try {
-      const data = await processWithAI(blob);
+    const applyCutout = async (data, statusText) => {
       const img = new Image();
       img.src = data.imageDataUrl;
       await img.decode();
@@ -262,30 +263,45 @@ export function GiftMakerPanel({
       setOvalRx(58);
       setOvalRy(74);
       setAiDefaults({ cx: ncx, cy: ncy, ovalX: fx, ovalY: fy });
-      setIsAiReady(true);
-      setAiStatus('AI cutout & face framing ready');
+      setIsAiReady(Boolean(data.segmented));
+      setAiStatus(statusText);
+    };
+
+    try {
+      // 1. Try instant local/browser MediaPipe AI background removal (works on Vercel & offline!)
+      const browserResult = await removeBackgroundInBrowser(blob);
+      await applyCutout(browserResult, 'AI cutout & face framing ready');
     } catch {
       try {
-        const bmp = await createImageBitmap(blob);
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === 'string') setPhotoDataUrl(reader.result);
-        };
-        reader.readAsDataURL(blob);
-        setPhoto(bmp);
-        setCx(0.5);
-        setCy(fallbackCy);
-        setZoom(1);
-        setOvalX(0.5);
-        setOvalY(fallbackCy);
-        setOvalRx(62);
-        setOvalRy(80);
-        setAiDefaults({ cx: 0.5, cy: fallbackCy, ovalX: 0.5, ovalY: fallbackCy });
-        setIsAiReady(false);
-        setAiStatus('Local mode — run npm run ai for cutout');
+        // 2. Fallback to Python rembg API if running locally
+        const apiResult = await processWithAI(blob);
+        await applyCutout(
+          apiResult,
+          apiResult.segmented ? 'AI cutout & face framing ready' : 'Photo enhanced (no cutout)'
+        );
       } catch {
-        setError('That photo didn’t open. Try a JPG or PNG.');
-        setAiStatus('');
+        try {
+          const bmp = await createImageBitmap(blob);
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string') setPhotoDataUrl(reader.result);
+          };
+          reader.readAsDataURL(blob);
+          setPhoto(bmp);
+          setCx(0.5);
+          setCy(fallbackCy);
+          setZoom(1);
+          setOvalX(0.5);
+          setOvalY(fallbackCy);
+          setOvalRx(62);
+          setOvalRy(80);
+          setAiDefaults({ cx: 0.5, cy: fallbackCy, ovalX: 0.5, ovalY: fallbackCy });
+          setIsAiReady(false);
+          setAiStatus('Local mode — manual oval framing');
+        } catch {
+          setError('That photo didn’t open. Try a JPG or PNG.');
+          setAiStatus('');
+        }
       }
     } finally {
       setIsProcessing(false);
