@@ -37,15 +37,22 @@ function getFacePoint(photo, crop, cx, cy) {
   return [(cx * photo.width - sx) / sw, (cy * photo.height - sy) / sh];
 }
 
-async function processWithAI(fileOrBlob) {
+async function processWithAI(fileOrBlob, timeoutMs = 8000) {
   const form = new FormData();
   form.append('file', fileOrBlob, 'portrait.jpg');
-  const res = await fetch('/api/process-portrait', {
-    method: 'POST',
-    body: form,
-  });
-  if (!res.ok) throw new Error('AI server error');
-  return res.json();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch('/api/process-portrait', {
+      method: 'POST',
+      body: form,
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error('AI server error');
+    return await res.json();
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export function GiftMakerPanel({

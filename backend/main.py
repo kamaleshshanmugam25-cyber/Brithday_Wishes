@@ -99,6 +99,22 @@ def _process_portrait_sync(raw_bytes: bytes) -> dict:
     img = ImageEnhance.Contrast(img).enhance(1.08)
     img = ImageEnhance.Sharpness(img).enhance(1.22)
 
+    # On Vercel serverless, skip the 168 MB runtime model download & heavy CPU cutout
+    # so uploads finish in < 1s instead of hanging/timing out.
+    if os.environ.get("VERCEL"):
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=92)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        return {
+            "imageDataUrl": f"data:image/jpeg;base64,{b64}",
+            "cx": 0.5,
+            "cy": 0.36,
+            "zoom": 1.0,
+            "width": img.width,
+            "height": img.height,
+            "segmented": False,
+        }
+
     from rembg import remove
 
     session = _get_rembg_session()
