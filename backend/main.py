@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import os
 from pathlib import Path
 from typing import Optional
 
@@ -11,7 +12,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from pydantic import BaseModel
 
-STATE_FILE = Path(__file__).resolve().parent / "last_gift.json"
+STATE_FILE = (
+    Path("/tmp/last_gift.json")
+    if os.environ.get("VERCEL")
+    else Path(__file__).resolve().parent / "last_gift.json"
+)
 
 app = FastAPI(title="Garden AI Portrait Service")
 
