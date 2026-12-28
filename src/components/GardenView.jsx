@@ -3,18 +3,48 @@ import { Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { GiftGardenScene } from '../three/GiftGardenScene';
 import { GiftMakerPanel } from './GiftMakerPanel';
 import { audioEngine } from '../utils/audioEngine';
-import { parseWishFromUrl } from '../utils/shareLink';
+import { fetchWishById, getShortWishIdFromUrl, parseWishFromUrl } from '../utils/shareLink';
 
 export function GardenView() {
   const canvasRef = useRef(null);
   const sceneRef = useRef(null);
 
-  const [sharedWish] = useState(() => parseWishFromUrl());
-  const [panelVisible, setPanelVisible] = useState(() => !parseWishFromUrl());
+  const [shortWishId] = useState(() => getShortWishIdFromUrl());
+  const [sharedWish, setSharedWish] = useState(() => parseWishFromUrl());
+  const [loadingWish, setLoadingWish] = useState(() => Boolean(getShortWishIdFromUrl()) && !parseWishFromUrl());
+  const [wishError, setWishError] = useState('');
+  const [panelVisible, setPanelVisible] = useState(
+    () => !parseWishFromUrl() && !getShortWishIdFromUrl()
+  );
   const [openingGift, setOpeningGift] = useState(() => Boolean(parseWishFromUrl()));
   const [barVisible, setBarVisible] = useState(false);
   const [caption, setCaption] = useState('');
   const [isMuted, setIsMuted] = useState(false);
+
+  useEffect(() => {
+    if (!shortWishId || sharedWish) return;
+    let cancelled = false;
+    fetchWishById(shortWishId)
+      .then((wish) => {
+        if (cancelled) return;
+        if (!wish) {
+          setWishError('Wish link not found or expired.');
+          setLoadingWish(false);
+          return;
+        }
+        setSharedWish(wish);
+        setOpeningGift(true);
+        setLoadingWish(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setWishError(err?.message || 'Could not load this wish link.');
+        setLoadingWish(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [shortWishId, sharedWish]);
 
   useEffect(() => {
     if (!canvasRef.current) return;
@@ -76,7 +106,13 @@ export function GardenView() {
     setBarVisible(false);
     setCaption('');
     setOpeningGift(false);
-    if (window.location.hash.startsWith('#wish=')) {
+    setWishError('');
+    setLoadingWish(false);
+    if (
+      window.location.hash.startsWith('#wish=') ||
+      window.location.hash.startsWith('#w2=') ||
+      window.location.search.includes('w=')
+    ) {
       window.history.replaceState(null, '', window.location.pathname);
     }
     setPanelVisible(true);
@@ -94,6 +130,45 @@ export function GardenView() {
       <div className="gift-shade" />
 
       <div className={`gift-caption ${caption ? 'visible' : ''}`}>{caption}</div>
+
+      {loadingWish && (
+        <div className="maker-backdrop">
+          <div
+            className="maker-card"
+            style={{
+              gridTemplateColumns: '1fr',
+              width: 'min(90vw, 420px)',
+              textAlign: 'center',
+              gap: '14px',
+            }}
+          >
+            <span className="maker-eyebrow">A Special Wish</span>
+            <h1 className="maker-title">Opening your gift…</h1>
+            <p className="maker-subtitle">Loading your glowing midnight garden.</p>
+          </div>
+        </div>
+      )}
+
+      {!loadingWish && wishError && (
+        <div className="maker-backdrop">
+          <div
+            className="maker-card"
+            style={{
+              gridTemplateColumns: '1fr',
+              width: 'min(90vw, 420px)',
+              textAlign: 'center',
+              gap: '16px',
+            }}
+          >
+            <span className="maker-eyebrow">Link Unavailable</span>
+            <h1 className="maker-title">Wish not found</h1>
+            <p className="maker-subtitle">{wishError}</p>
+            <button type="button" className="maker-cta-btn" onClick={handleChangeDetails}>
+              <span>Create a new garden</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {openingGift && sharedWish && (
         <div className="maker-backdrop">

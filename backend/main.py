@@ -1,6 +1,10 @@
 import base64
 import io
+import json
 import os
+import re
+import secrets
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -8,6 +12,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+from pydantic import BaseModel, Field
 
 app = FastAPI(title="Garden AI Portrait Service")
 
@@ -153,3 +158,50 @@ async def process_portrait(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Portrait processing failed: {exc}") from exc
+
+
+WISHES_DIR = (
+    Path("/tmp/garden_wishes")
+    if os.environ.get("VERCEL")
+    else Path(__file__).resolve().parent / "wishes"
+)
+_WISH_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,16}$")
+
+
+class WishPayload(BaseModel):
+    p: str = Field(..., min_length=16, max_length=400_000)
+    n: str = Field(default="Friend", max_length=40)
+    m: str = Field(default="every flower led me to you", max_length=160)
+    s: str = Field(default="heart", max_length=24)
+    fx: float = Field(default=0.5, ge=0.0, le=1.0)
+    fy: float = Field(default=0.35, ge=0.0, le=1.0)
+
+
+@app.post("/api/wishes")
+def create_wish(payload: WishPayload):
+    if not payload.p.startswith("data:image/"):
+        raise HTTPException(status_code=400, detail="Invalid portrait image data.")
+
+    WISHES_DIR.mkdir(parents=True, exist_ok=True)
+    wish_id = secrets.token_urlsafe(6)
+    while (WISHES_DIR / f"{wish_id}.json").exists():
+        wish_id = secrets.token_urlsafe(6)
+
+    target = WISHES_DIR / f"{wish_id}.json"
+    target.write_text(json.dumps(payload.model_dump()), encoding="utf-8")
+    return {"id": wish_id}
+
+
+@app.get("/api/wishes/{wish_id}")
+def get_wish(wish_id: str):
+    if not _WISH_ID_RE.match(wish_id):
+        raise HTTPException(status_code=400, detail="Invalid wish ID.")
+
+    target = WISHES_DIR / f"{wish_id}.json"
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Wish link not found or expired.")
+
+    try:
+        return json.loads(target.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Failed to load wish.") from exc

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 
 import { removeBackgroundInBrowser } from '../utils/browserSegmenter';
-import { buildWishShareUrl } from '../utils/shareLink';
+import { createWishShareUrl } from '../utils/shareLink';
 
 const TAU = Math.PI * 2;
 
@@ -91,6 +91,8 @@ export function GiftMakerPanel({
   const [isProcessing, setIsProcessing] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
+  const [shareNote, setShareNote] = useState('');
 
   // Restore state from THIS tab's sessionStorage only (keeps data on refresh,
   // stays 100% private and empty when opened in a new tab or by another user)
@@ -395,42 +397,53 @@ export function GiftMakerPanel({
   };
 
   const handleShareLink = async () => {
+    if (isSharing) return;
     if (!photo) {
       setError('Please choose a photo first.');
       return;
     }
     setError('');
-    const crop = getCropFromPhoto(photo, cx, cy, zoom);
-    const url = buildWishShareUrl({
-      photo,
-      crop,
-      fx: ovalX,
-      fy: ovalY,
-      name,
-      message,
-      shape,
-    });
-
+    setIsSharing(true);
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-      }
-      setShareCopied(true);
-      window.setTimeout(() => setShareCopied(false), 3000);
-    } catch {
-      window.prompt('Copy this wish link:', url);
-    }
+      const crop = getCropFromPhoto(photo, cx, cy, zoom);
+      const { url, isShort } = await createWishShareUrl({
+        photo,
+        crop,
+        fx: ovalX,
+        fy: ovalY,
+        name,
+        message,
+        shape,
+      });
 
-    if (navigator.share) {
-      navigator
-        .share({
-          title: `A Garden for ${name.trim() || 'You'}`,
-          text: message.trim() || 'I made a magical flower garden for you',
-          url,
-        })
-        .catch(() => {
-          // user dismissed share sheet
-        });
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(url);
+        }
+        setShareNote(
+          isShort
+            ? `Short link copied! (${url})`
+            : 'Share link copied! Send it on WhatsApp or anywhere.'
+        );
+        setShareCopied(true);
+        window.setTimeout(() => setShareCopied(false), 4000);
+      } catch {
+        window.prompt('Copy this wish link:', url);
+      }
+
+      if (navigator.share) {
+        navigator
+          .share({
+            title: `A Garden for ${name.trim() || 'You'}`,
+            text: message.trim() || 'I made a magical flower garden for you',
+            url,
+          })
+          .catch(() => {
+            // user dismissed share sheet
+          });
+      }
+    } finally {
+      setIsSharing(false);
     }
   };
 
@@ -625,8 +638,8 @@ export function GiftMakerPanel({
               type="button"
               className="maker-export-btn"
               onClick={handleShareLink}
-              disabled={isProcessing}
-              title={shareCopied ? 'Wish link copied!' : 'Copy shareable wish link'}
+              disabled={isProcessing || isSharing}
+              title={shareCopied ? 'Wish link copied!' : 'Copy short shareable wish link'}
               aria-label="Share wish link"
             >
               {shareCopied ? <Check size={16} color="#98c379" /> : <Share2 size={16} />}
@@ -634,8 +647,8 @@ export function GiftMakerPanel({
           </div>
 
           {shareCopied && (
-            <p style={{ color: '#98c379', fontSize: '12.5px', margin: 0 }}>
-              Share link copied! Send it on WhatsApp or anywhere.
+            <p style={{ color: '#98c379', fontSize: '12.5px', margin: 0, wordBreak: 'break-all' }}>
+              {shareNote}
             </p>
           )}
 
